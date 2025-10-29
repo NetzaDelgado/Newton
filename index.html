@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Leyes de Newton: Ragdoll Humanoide</title>
+    <!-- Incluimos Tailwind CSS para un diseño limpio y responsivo -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Estilo base para la fuente Inter */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Hacemos que el canvas tenga un fondo para que sea visible */
+        canvas {
+            background-color: #1F2937; /* bg-gray-800 */
+            touch-action: none; /* Previene el scroll en móvil al tocar el canvas */
+        }
+        /* Estilos para los sliders */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 8px;
+            background: #4B5563; /* bg-gray-600 */
+            border-radius: 5px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            background: #3B82F6; /* bg-blue-500 */
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            background: #3B82F6; /* bg-blue-500 */
+            border-radius: 50%;
+            cursor: pointer;
+        }
+    </style>
+    <!-- Importamos la fuente Inter de Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+</head>
+<body class="bg-gray-900 text-white flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-lg">
+        <h1 class="text-3xl font-bold text-center mb-4 text-blue-400">Simulador Ragdoll</h1>
+        <p class="text-center text-gray-300 mb-6">Demostración de las Leyes de Newton. ¡Toma el muñeco y arrástralo!</p>
+
+        <!-- Contenedor de Controles -->
+        <div class="bg-gray-800 p-6 rounded-xl shadow-2xl mb-4">
+            
+            <!-- Slider de Fuerza -->
+            <div class="mb-4">
+                <label for="forceSlider" class="block text-sm font-medium mb-2">Fuerza de Empuje: <span id="forceValue" class="font-bold text-blue-300">1000</span></label>
+                <input type="range" id="forceSlider" min="100" max="3000" value="1000" class="w-full">
+            </div>
+
+            <!-- Slider de Masa -->
+            <div class="mb-4">
+                <label for="massSlider" class="block text-sm font-medium mb-2">Masa Base: <span id="massValue" class="font-bold text-blue-300">5</span></label>
+                <input type="range" id="massSlider" min="1" max="20" value="5" class="w-full">
+            </div>
+
+            <!-- Botones de Acción -->
+            <div class="grid grid-cols-3 gap-4 mb-4">
+                <button id="pushLeft" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg transition-all shadow-lg">←</button>
+                <button id="pushUp" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg transition-all shadow-lg">↑</button>
+                <button id="pushRight" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg transition-all shadow-lg">→</button>
+            </div>
+            
+            <!-- Controles de Simulación -->
+            <div class="flex justify-between items-center">
+                 <div class="flex items-center">
+                    <input type="checkbox" id="gravityToggle" class="mr-2 h-4 w-4 rounded text-blue-500 focus:ring-blue-400" checked>
+                    <label for="gravityToggle" class="text-sm">Gravedad</label>
+                </div>
+                <button id="reset" class="bg-yellow-500 hover:bg-yellow-600 text-black font-semibold py-2 px-4 rounded-lg transition-all shadow-lg">Reiniciar</button>
+            </div>
+        </div>
+
+        <!-- Contenedor del Canvas -->
+        <div class="w-full aspect-square border-4 border-blue-500 rounded-lg overflow-hidden shadow-2xl">
+            <canvas id="physicsCanvas"></canvas>
+        </div>
+
+        <!-- Explicación de las Leyes -->
+        <div class="mt-6 text-gray-400 text-sm space-y-3">
+            <p><strong>1ª Ley (Inercia):</strong> Arroja al muñeco. Verás que sigue moviéndose hasta que la gravedad o los muros (otra fuerza) actúan sobre él.</p>
+            <p><strong>2ª Ley (F=ma):</strong> Aumenta la <strong>Masa</strong>. Necesitarás más fuerza (o un empujón más fuerte) para lograr la misma aceleración. O, con la misma fuerza de empuje, su aceleración será menor.</p>
+            <p><strong>3ª Ley (Acción-Reacción):</strong> Cuando el muñeco golpea el muro, el muro "le devuelve" la fuerza, haciéndolo rebotar.</p>
+        </div>
+    </div>
+
+    <script>
+        // --- Configuración del Canvas ---
+        const canvas = document.getElementById('physicsCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // --- Controles ---
+        const forceSlider = document.getElementById('forceSlider');
+        const massSlider = document.getElementById('massSlider');
+        const forceValue = document.getElementById('forceValue');
+        const massValue = document.getElementById('massValue');
+        
+        const pushLeftBtn = document.getElementById('pushLeft');
+        const pushRightBtn = document.getElementById('pushRight');
+        const pushUpBtn = document.getElementById('pushUp');
+        
+        const gravityToggle = document.getElementById('gravityToggle');
+        const resetBtn = document.getElementById('reset');
+
+        // --- Constantes de Física ---
+        let BASE_GRAVITY = 0.5;
+        const BOUNCE = 0.6; // Factor de rebote
+        const FRICTION = 0.99; // Fricción del aire
+        const STICK_ITERATIONS = 5; // Más iteraciones = uniones más rígidas
+
+        // --- Variables Globales de Simulación ---
+        let particles = [];
+        let sticks = [];
+        let baseMass = parseFloat(massSlider.value);
+        let particleMasses = []; // Para guardar las proporciones de masa
+
+        // --- Variables de Arrastre ---
+        let draggedParticle = null;
+        let isDragging = false;
+        let dragOffsetX = 0;
+        let dragOffsetY = 0;
+
+        // --- Clases de Física ---
+        class Particle {
+            constructor(x, y, mass) {
+                this.x = x;
+                this.y = y;
+                this.old_x = x; // Usado para física Verlet
+                this.old_y = y;
+                this.mass = mass;
+            }
+        }
+
+        class Stick {
+            constructor(p1, p2, length) {
+                this.p1 = p1; // Índice de la partícula 1
+                this.p2 = p2; // Índice de la partícula 2
+                this.length = length;
+            }
+        }
+
+        // --- Funciones de Simulación ---
+
+        // Helper: Calcular distancia
+        const getDist = (p1, p2) => Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+
+        function init() {
+            // Ajustar el tamaño del canvas a su contenedor
+            const container = canvas.parentElement;
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+
+            particles = [];
+            sticks = [];
+            baseMass = parseFloat(massSlider.value);
+            particleMasses = []; // Limpiar proporciones
+
+            // --- Crear el Ragdoll Humanoide ---
+            const startX = canvas.width / 2;
+            const startY = canvas.height / 3;
+            const headRadius = 10;
+            const torsoLength = 40;
+            const armLength = 30;
+            const legLength = 35;
+            const neckLength = 5;
+            const shoulderWidth = 20;
+
+            // Índices de partículas:
+            // 0: Cabeza
+            // 1: Hombros (centro)
+            // 2: Caderas (ROOT)
+            // 3: Codo Izquierdo
+            // 4: Mano Izquierda
+            // 5: Codo Derecho
+            // 6: Mano Derecha
+            // 7: Rodilla Izquierda
+            // 8: Pie Izquierdo
+            // 9: Rodilla Derecha
+            // 10: Pie Derecho
+            
+            // Proporciones de masa
+            particleMasses = [
+                1.5, // 0: Cabeza
+                1.2, // 1: Hombros
+                1.3, // 2: Caderas (Root)
+                0.5, // 3: Codo Izquierdo
+                0.3, // 4: Mano Izquierda
+                0.5, // 5: Codo Derecho
+                0.3, // 6: Mano Derecha
+                0.7, // 7: Rodilla Izquierda
+                0.5, // 8: Pie Izquierdo
+                0.7, // 9: Rodilla Derecha
+                0.5  // 10: Pie Derecho
+            ];
+            
+            // Crear Partículas
+            particles.push(new Particle(startX, startY, baseMass * particleMasses[0])); // 0 Cabeza
+            particles.push(new Particle(startX, startY + headRadius + neckLength, baseMass * particleMasses[1])); // 1 Hombros
+            particles.push(new Particle(startX, startY + headRadius + neckLength + torsoLength, baseMass * particleMasses[2])); // 2 Caderas
+            
+            particles.push(new Particle(startX - shoulderWidth, startY + headRadius + neckLength + armLength / 2, baseMass * particleMasses[3])); // 3 Codo Izquierdo
+            particles.push(new Particle(startX - shoulderWidth, startY + headRadius + neckLength + armLength, baseMass * particleMasses[4])); // 4 Mano Izquierda
+
+            particles.push(new Particle(startX + shoulderWidth, startY + headRadius + neckLength + armLength / 2, baseMass * particleMasses[5])); // 5 Codo Derecho
+            particles.push(new Particle(startX + shoulderWidth, startY + headRadius + neckLength + armLength, baseMass * particleMasses[6])); // 6 Mano Derecha
+
+            particles.push(new Particle(startX - 10, startY + headRadius + neckLength + torsoLength + legLength, baseMass * particleMasses[7])); // 7 Rodilla Izquierda
+            particles.push(new Particle(startX - 10, startY + headRadius + neckLength + torsoLength + legLength * 2, baseMass * particleMasses[8])); // 8 Pie Izquierdo
+
+            particles.push(new Particle(startX + 10, startY + headRadius + neckLength + torsoLength + legLength, baseMass * particleMasses[9])); // 9 Rodilla Derecha
+            particles.push(new Particle(startX + 10, startY + headRadius + neckLength + torsoLength + legLength * 2, baseMass * particleMasses[10])); // 10 Pie Derecho
+
+            // Crear Palos (Sticks) - Conexiones físicas
+            sticks.push(new Stick(0, 1, getDist(particles[0], particles[1]))); // Cabeza -> Hombros
+            sticks.push(new Stick(1, 2, getDist(particles[1], particles[2]))); // Hombros -> Caderas
+
+            sticks.push(new Stick(1, 3, getDist(particles[1], particles[3]))); // Hombros -> Codo Izquierdo
+            sticks.push(new Stick(3, 4, getDist(particles[3], particles[4]))); // Codo Izquierdo -> Mano Izquierda
+
+            sticks.push(new Stick(1, 5, getDist(particles[1], particles[5]))); // Hombros -> Codo Derecho
+            sticks.push(new Stick(5, 6, getDist(particles[5], particles[6]))); // Codo Derecho -> Mano Derecha
+            
+            sticks.push(new Stick(2, 7, getDist(particles[2], particles[7]))); // Caderas -> Rodilla Izquierda
+            sticks.push(new Stick(7, 8, getDist(particles[7], particles[8]))); // Rodilla Izquierda -> Pie Izquierdo
+            
+            sticks.push(new Stick(2, 9, getDist(particles[2], particles[9]))); // Caderas -> Rodilla Derecha
+            sticks.push(new Stick(9, 10, getDist(particles[9], particles[10]))); // Rodilla Derecha -> Pie Derecho
+
+            // Conexiones estructurales para mantener la forma
+            sticks.push(new Stick(1, 2, getDist(particles[1], particles[2]))); // Hombros-Caderas (columna)
+            sticks.push(new Stick(3, 5, getDist(particles[3], particles[5]) + 10)); // Codo a Codo (holgado)
+            sticks.push(new Stick(7, 9, getDist(particles[7], particles[9]))); // Rodilla a Rodilla
+        }
+        
+        function updateParticles() {
+            const gravity = gravityToggle.checked ? BASE_GRAVITY : 0;
+            
+            for (const p of particles) {
+                // Si la partícula está siendo arrastrada, saltamos la física
+                if (p === draggedParticle) continue;
+                
+                let vx = (p.x - p.old_x) * FRICTION;
+                let vy = (p.y - p.old_y) * FRICTION;
+
+                // Guardar posición anterior
+                p.old_x = p.x;
+                p.old_y = p.y;
+
+                // Mover (Integración Verlet)
+                p.x += vx;
+                p.y += vy;
+                
+                // Aplicar gravedad
+                p.y += gravity;
+            }
+        }
+
+        function updateSticks() {
+            for (let iter = 0; iter < STICK_ITERATIONS; iter++) {
+                for (const s of sticks) {
+                    const p1 = particles[s.p1];
+                    const p2 = particles[s.p2];
+
+                    // Si una partícula está "fija" por el arrastre,
+                    // solo movemos la otra para satisfacer la restricción.
+                    if (p1 === draggedParticle) {
+                        const dx = p2.x - p1.x;
+                        const dy = p2.y - p1.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist === 0) continue; // Evitar división por cero
+                        const diff = s.length - dist;
+                        const percent = (diff / dist); // Mover solo p2
+                        
+                        p2.x += dx * percent;
+                        p2.y += dy * percent;
+                    } else if (p2 === draggedParticle) {
+                        const dx = p2.x - p1.x;
+                        const dy = p2.y - p1.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist === 0) continue; // Evitar división por cero
+                        const diff = s.length - dist;
+                        const percent = (diff / dist); // Mover solo p1
+
+                        p1.x -= dx * percent;
+                        p1.y -= dy * percent;
+                    } else {
+                        // Lógica original si ninguna está arrastrada
+                        const dx = p2.x - p1.x;
+                        const dy = p2.y - p1.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist === 0) continue; // Evitar división por cero
+                        const diff = s.length - dist;
+                        const percent = (diff / dist) / 2;
+                        
+                        const offsetX = dx * percent;
+                        const offsetY = dy * percent;
+
+                        // Ajustar posiciones basado en la masa (más masa se mueve menos)
+                        const totalMass = p1.mass + p2.mass;
+                        const p1_percent = p1.mass > 0 ? (p2.mass / totalMass) : 0;
+                        const p2_percent = p2.mass > 0 ? (p1.mass / totalMass) : 0;
+
+                        p1.x -= offsetX * p1_percent * 2;
+                        p1.y -= offsetY * p1_percent * 2;
+                        p2.x += offsetX * p2_percent * 2;
+                        p2.y += offsetY * p2_percent * 2;
+                    }
+                }
+            }
+        }
+
+        function constrainParticles() {
+            // 3ª Ley de Newton: Reacción de las paredes
+            for (const p of particles) {
+                // No restringir la partícula arrastrada
+                if (p === draggedParticle) continue;
+
+                let vx = (p.x - p.old_x) * FRICTION;
+                let vy = (p.y - p.old_y) * FRICTION;
+
+                if (p.x > canvas.width) {
+                    p.x = canvas.width;
+                    p.old_x = p.x + vx * BOUNCE;
+                } else if (p.x < 0) {
+                    p.x = 0;
+                    p.old_x = p.x + vx * BOUNCE;
+                }
+
+                if (p.y > canvas.height) {
+                    p.y = canvas.height;
+                    p.old_y = p.y + vy * BOUNCE;
+                } else if (p.y < 0) {
+                    p.y = 0;
+                    p.old_y = p.y + vy * BOUNCE;
+                }
+            }
+        }
+
+        function draw() {
+            // Limpiar el canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Dibujar palos (Sticks)
+            for (const s of sticks) {
+                const p1 = particles[s.p1];
+                const p2 = particles[s.p2];
+                
+                // Hacer el torso más grueso
+                if ((s.p1 === 0 && s.p2 === 1) || (s.p1 === 1 && s.p2 === 2)) {
+                    ctx.lineWidth = 8;
+                    ctx.strokeStyle = '#E5E7EB'; // Gris claro (torso)
+                } else {
+                    ctx.lineWidth = 4;
+                    ctx.strokeStyle = '#9CA3AF'; // Gris (extremidades)
+                }
+                ctx.beginPath();
+                ctx.moveTo(p1.x, p1.y);
+                ctx.lineTo(p2.x, p2.y);
+                ctx.stroke();
+            }
+
+            // Dibujar partículas (Articulaciones)
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+                ctx.beginPath();
+                
+                if (i === 0) {
+                    ctx.fillStyle = '#3B82F6'; // Azul (Cabeza)
+                    ctx.arc(p.x, p.y, 10, 0, Math.PI * 2);
+                } else if (i === 4 || i === 6 || i === 8 || i === 10) {
+                    ctx.fillStyle = '#EC4899'; // Rosa (Manos/Pies)
+                    ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+                } else {
+                    ctx.fillStyle = '#6B7280'; // Gris (Articulaciones)
+                    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+                }
+                ctx.fill();
+            }
+        }
+
+        function gameLoop() {
+            updateParticles();
+            updateSticks();
+            constrainParticles();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // --- Manejadores de Eventos ---
+
+        // Helper para obtener coords del puntero relativas al canvas
+        function getPointerPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            // CORRECCIÓN: Los eventos 'pointer' unifican esto.
+            // No necesitamos revisar 'changedTouches' si usamos 'pointerdown', 'pointermove', etc.
+            // e.clientX y e.clientY funcionarán tanto para ratón como para tacto.
+            return {
+                x: e.clientX - rect.left,
+                y: e.clientY - rect.top
+            };
+        }
+
+        function onPointerDown(e) {
+            e.preventDefault(); // Prevenir comportamientos por defecto (scroll, etc.)
+            const pos = getPointerPos(e);
+            
+            // Buscar la partícula más cercana para arrastrar
+            for (const p of particles) {
+                const dx = pos.x - p.x;
+                const dy = pos.y - p.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                // Radio de "agarre" de 15px (un poco más grande que las partículas)
+                if (dist < 15) { 
+                    draggedParticle = p;
+                    isDragging = true;
+                    dragOffsetX = dx; // Guardar el offset desde el centro de la partícula
+                    dragOffsetY = dy;
+                    return; // Encontramos una, salimos
+                }
+            }
+        }
+
+        function onPointerMove(e) {
+            if (!isDragging || !draggedParticle) return;
+            e.preventDefault();
+            const pos = getPointerPos(e);
+            
+            // Actualizar old_x/y para que la velocidad de Verlet = velocidad del puntero
+            draggedParticle.old_x = draggedParticle.x;
+            draggedParticle.old_y = draggedParticle.y;
+            
+            // Mover la partícula a la posición del puntero, respetando el offset
+            draggedParticle.x = pos.x - dragOffsetX;
+            draggedParticle.y = pos.y - dragOffsetY;
+        }
+
+        function onPointerUp(e) {
+            if (!isDragging || !draggedParticle) return;
+            e.preventDefault(); // Buena práctica añadir esto también aquí
+            
+            isDragging = false;
+            draggedParticle = null;
+        }
+
+        // Asignar los nuevos listeners
+        // Usamos 'pointer' events porque manejan tanto mouse como touch
+        canvas.addEventListener('pointerdown', onPointerDown, { passive: false });
+        window.addEventListener('pointermove', onPointerMove, { passive: false }); // En 'window' para seguir arrastrando fuera del canvas
+        window.addEventListener('pointerup', onPointerUp);     // En 'window' para soltar en cualquier parte
+
+        
+        // Aplicar fuerza (2ª Ley de Newton: F=ma -> a=F/m)
+        function applyForce(fx, fy) {
+            const head = particles[0]; // Aplicar fuerza a la cabeza
+            if (!head) return;
+            
+            const force = parseFloat(forceSlider.value);
+            // La aceleración es F/m. La aplicamos como un cambio de velocidad instantáneo.
+            // (p.x - p.old_x) es la velocidad. Restar de old_x es como sumar a la velocidad.
+            head.old_x -= (fx * force) / head.mass;
+            head.old_y -= (fy * force) / head.mass;
+        }
+
+        pushLeftBtn.addEventListener('click', () => applyForce(1, 0));
+        pushRightBtn.addEventListener('click', () => applyForce(-1, 0));
+        pushUpBtn.addEventListener('click', () => applyForce(0, 1));
+        
+        resetBtn.addEventListener('click', init);
+        
+        forceSlider.addEventListener('input', (e) => {
+            forceValue.textContent = e.target.value;
+        });
+
+        massSlider.addEventListener('input', (e) => {
+            massValue.textContent = e.target.value;
+            baseMass = parseFloat(e.target.value) || 1;
+            // Actualizar la masa de todas las partículas
+            if (particles.length === particleMasses.length) {
+                for (let i = 0; i < particles.length; i++) {
+                    particles[i].mass = baseMass * particleMasses[i];
+                }
+            }
+        });
+
+        // Reiniciar simulación si la ventana cambia de tamaño
+        window.addEventListener('resize', init);
+
+        // --- Iniciar Simulación ---
+        init();
+        gameLoop();
+
+    </script>
+</body>
+</html>
+
